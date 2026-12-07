@@ -13,6 +13,7 @@
 
   var $ = function (id) { return document.getElementById(id); };
   var games = ['guess', 'before', 'wheel'];
+  var gameVisibility = { guess: true, before: true, wheel: true };
 
   var state = {
     mode: 'stand',
@@ -145,6 +146,7 @@
 
   function selectGame(name, options) {
     if (games.indexOf(name) === -1) return;
+    if (gameVisibility[name] === false) return;
     state.game = name;
 
     games.forEach(function (game) {
@@ -179,6 +181,42 @@
       window.history.replaceState(null, '', url.pathname + url.search + url.hash);
     } catch (e) { /* sin historial */ }
   }
+
+  /* promo.js avisa qué juegos del centro están visibles. Además de ocultar
+     pestañas y paneles, movemos la selección si el juego activo se apagó. */
+  function applyGameVisibility(next) {
+    if (next && typeof next === 'object') {
+      games.forEach(function (game) {
+        if (typeof next[game] === 'boolean') gameVisibility[game] = next[game];
+      });
+    }
+
+    var visible = games.filter(function (game) { return gameVisibility[game] !== false; });
+
+    games.forEach(function (game) {
+      var tab = $('tab-' + game);
+      if (tab) tab.hidden = gameVisibility[game] === false;
+    });
+
+    if (!visible.length) {
+      games.forEach(function (game) {
+        var panel = $('panel-' + game);
+        if (panel) panel.hidden = true;
+      });
+      return;
+    }
+
+    if (visible.indexOf(state.game) === -1) {
+      selectGame(visible[0], { noScroll: true });
+      return;
+    }
+
+    // Nos aseguramos de que la pestaña y el panel activos sigan en sync
+    // (por ejemplo si todas las pestañas estaban ocultas y volvió la actual).
+    selectGame(state.game, { noScroll: true });
+  }
+
+  window.evento7SetGameVisibility = applyGameVisibility;
 
   /* --------------------- Juego 1: adivina el rubro --------------------- */
 

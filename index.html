@@ -232,7 +232,7 @@
       <h2 id="settingsTitle">Personalizar la pantalla</h2>
       <button type="button" id="closeSettings" class="icon-btn" aria-label="Cerrar">×</button>
     </div>
-    <p class="settings-hint">El centro puede mostrar los juegos o un video; los costados, tarjetas, video o nada. En <strong>Emergentes</strong> podés sumar hasta 3 videos que se abren a pantalla completa con una combinación de teclas. Al publicar, el cambio se ve en todos los dispositivos.</p>
+    <p class="settings-hint">El centro puede mostrar los juegos (podés ocultar los que no uses) o una lista de videos; los costados, tarjetas, videos o nada. En <strong>Emergentes</strong> podés sumar hasta 3 videos que se abren a pantalla completa con una combinación de teclas. Al publicar, el cambio se ve en todos los dispositivos.</p>
 
     <div class="side-tabs" role="group" aria-label="Parte a editar">
       <button type="button" class="side-tab" data-side-tab="left" aria-pressed="true">← Izquierda</button>
@@ -257,11 +257,27 @@
         <label class="field" data-side-only><span>Texto del botón</span><input id="fLinkLabel" maxlength="60" placeholder="Visitar serviciar.info"></label>
       </div>
 
+      <div id="centerGames" class="settings-block" hidden>
+        <div class="settings-block-head">
+          <strong>Juegos visibles en el centro</strong>
+          <span class="settings-note">Al menos uno</span>
+        </div>
+        <div class="game-toggles">
+          <label><input type="checkbox" data-game-toggle="guess" checked> Adivina el rubro</label>
+          <label><input type="checkbox" data-game-toggle="before" checked> Antes / Después</label>
+          <label><input type="checkbox" data-game-toggle="wheel" checked> Ruleta</label>
+        </div>
+        <p class="settings-note">Si ocultás un juego, también desaparecen su pestaña y su atajo de teclado. El que esté activo pasa al primer juego visible.</p>
+      </div>
+
       <div id="videoFields" class="settings-block" hidden>
-        <label class="field"><span>URL del video</span>
-          <input id="fVideoUrl" type="url" placeholder="https://www.youtube.com/watch?v=... o https://.../video.mp4">
-        </label>
-        <p class="settings-note">Acepta YouTube, Vimeo o un archivo .mp4 / .webm. Se reproduce en silencio y en loop (los navegadores bloquean el autoplay con sonido).</p>
+        <div class="settings-block-head">
+          <strong>Lista de videos</strong>
+          <span id="videoCount" class="settings-note"></span>
+        </div>
+        <div id="videoEditor" class="playlist-editor"></div>
+        <button type="button" id="addVideo" class="btn ghost small">+ Agregar video</button>
+        <p class="settings-note">Se reproducen en orden y, al terminar el último, vuelven al primero. Acepta YouTube, Vimeo o un archivo .mp4 / .webm. Se reproduce en silencio (los navegadores bloquean el autoplay con sonido). Los embeds genéricos no avisan cuándo terminan, así que la lista no avanza sola con ellos.</p>
       </div>
 
       <div id="cardFields" class="settings-block">
@@ -288,6 +304,8 @@
           <input id="fCode" type="password" autocomplete="off" spellcheck="false" placeholder="EV7-XXXX-XXXX-XXXX">
         </label>
         <p id="cloudState" class="settings-note" data-state="connecting">Conectando con la nube…</p>
+        <p id="draftState" class="settings-note" data-state="warn" hidden></p>
+        <button type="button" id="discardDraft" class="btn ghost small" hidden>Descartar cambios locales</button>
       </div>
 
       <div class="actions">

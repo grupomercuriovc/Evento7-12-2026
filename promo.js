@@ -10,10 +10,13 @@
   var FIREBASE_VERSION = '13.4.0';
   var CDN = 'https://www.gstatic.com/firebasejs/' + FIREBASE_VERSION + '/';
   var LOCAL_KEY = 'evento7-promo-sides-v1';
+  var DRAFT_KEY = 'evento7-promo-draft-v1';
   var CODE_KEY = 'evento7-promo-code';
   var SIDES = ['left', 'right'];
+  var GAMES = ['guess', 'before', 'wheel'];
   var MAX_CARDS = 4;
   var MAX_POPUPS = 3;
+  var MAX_VIDEOS = 6;
   var MAX_IMAGE_CHARS = 90000; // ~65 KB por foto (frente o dorso)
   var MAX_SIDE_CHARS = 850000; // margen bajo el límite de 1 MiB por documento de Firestore
 
@@ -26,6 +29,7 @@
       link: 'https://serviciar.info',
       linkLabel: 'Visitar serviciar.info',
       videoUrl: '',
+      videoUrls: [],
       cards: [
         {
           image: '',
@@ -58,6 +62,7 @@
       link: 'https://canchazo-mercurio.web.app',
       linkLabel: 'Abrir Canchazo',
       videoUrl: '',
+      videoUrls: [],
       cards: [
         {
           image: '',
@@ -84,7 +89,9 @@
     },
     center: {
       mode: 'games', // 'games' | 'video'
-      videoUrl: ''
+      videoUrl: '',
+      videoUrls: [],
+      games: { guess: true, before: true, wheel: true }
     },
     popups: [
       { combo: '', videoUrl: '' },
@@ -110,6 +117,9 @@
   var fbContext = null;
   var fbPromise = null;
   var cloudState = 'connecting';
+  var hasLocalDraft = false;
+  var published = {};
+  var mediaPlayers = { left: null, right: null, center: null };
 
   /* ------------------------------- Utils ------------------------------- */
 
@@ -223,15 +233,33 @@
 
   /* ---------------------------- Persistencia ---------------------------- */
 
+  function cleanVideoList(raw) {
+    var list = [];
+    if (Array.isArray(raw)) {
+      raw.forEach(function (url) {
+        if (typeof url !== 'string') return;
+        var text = url.trim();
+        if (text && mediaUrl(text)) list.push(text);
+      });
+    }
+    return list.slice(0, MAX_VIDEOS);
+  }
+
   function normalize(raw, fallback) {
     var out = clone(fallback);
     if (!raw || typeof raw !== 'object') return out;
 
     if (['cards', 'video', 'off'].indexOf(raw.mode) !== -1) out.mode = raw.mode;
 
-    ['brand', 'title', 'tagline', 'link', 'linkLabel', 'videoUrl'].forEach(function (key) {
+    ['brand', 'title', 'tagline', 'link', 'linkLabel'].forEach(function (key) {
       if (typeof raw[key] === 'string') out[key] = raw[key];
     });
+
+    out.videoUrls = cleanVideoList(raw.videoUrls);
+    if (!out.videoUrls.length && mediaUrl(raw.videoUrl)) {
+      out.videoUrls = [raw.videoUrl.trim()];
+    }
+    out.videoUrl = out.videoUrls[0] || '';
 
     if (Array.isArray(raw.cards)) {
       out.cards = raw.cards.slice(0, MAX_CARDS).map(function (card) {
@@ -252,7 +280,23 @@
     var out = clone(fallback);
     if (!raw || typeof raw !== 'object') return out;
     if (raw.mode === 'games' || raw.mode === 'video') out.mode = raw.mode;
-    if (typeof raw.videoUrl === 'string') out.videoUrl = raw.videoUrl;
+
+    out.videoUrls = cleanVideoList(raw.videoUrls);
+    if (!out.videoUrls.length && mediaUrl(raw.videoUrl)) {
+      out.videoUrls = [raw.videoUrl.trim()];
+    }
+    out.videoUrl = out.videoUrls[0] || '';
+
+    out.games = { guess: true, before: true, wheel: true };
+    if (raw.games && typeof raw.games === 'object') {
+      GAMES.forEach(function (game) {
+        if (typeof raw.games[game] === 'boolean') out.games[game] = raw.games[game];
+      });
+    }
+    // Nunca dejamos el centro sin juegos: si llegó todo apagado, mostramos los tres.
+    if (!out.games.guess && !out.games.before && !out.games.wheel) {
+      out.games = { guess: true, before: true, wheel: true };
+    }
     return out;
   }
 
@@ -269,20 +313,57 @@
     return out;
   }
 
+  function blankConfig() {
+    return {
+      left: clone(DEFAULTS.left),
+      right: clone(DEFAULTS.right),
+      center: clone(DEFAULTS.center),
+      popups: clone(DEFAULTS.popups)
+    };
+  }
+
+  function hydrate(parsed) {
+    return {
+      left: normalize(parsed.left, DEFAULTS.left),
+      right: normalize(parsed.right, DEFAULTS.right),
+      center: normalizeCenter(parsed.center, DEFAULTS.center),
+      popups: normalizePopups(parsed.popups, DEFAULTS.popups)
+    };
+  }
+
   function readLocal() {
     try {
       var raw = window.localStorage.getItem(LOCAL_KEY);
       if (!raw) return null;
-      var parsed = JSON.parse(raw);
-      return {
-        left: normalize(parsed.left, DEFAULTS.left),
-        right: normalize(parsed.right, DEFAULTS.right),
-        center: normalizeCenter(parsed.center, DEFAULTS.center),
-        popups: normalizePopups(parsed.popups, DEFAULTS.popups)
-      };
+      return hydrate(JSON.parse(raw));
     } catch (error) {
       return null;
     }
+  }
+
+  function readLocalDraft() {
+    try {
+      var raw = window.localStorage.getItem(DRAFT_KEY);
+      if (!raw) return null;
+      return hydrate(JSON.parse(raw));
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function saveLocalDraft(sides) {
+    try {
+      window.localStorage.setItem(DRAFT_KEY, JSON.stringify(sides));
+      return true;
+    } catch (error) {
+      toast('No se pudo guardar el borrador en este equipo (imágenes muy grandes).');
+      return false;
+    }
+  }
+
+  function clearLocalDraft() {
+    hasLocalDraft = false;
+    try { window.localStorage.removeItem(DRAFT_KEY); } catch (error) { /* sin storage */ }
   }
 
   function saveLocal(sides) {
@@ -355,66 +436,269 @@
     return button;
   }
 
-  function buildVideoMedia(cfg, emptyText) {
-    var src = mediaUrl(cfg.videoUrl);
-
-    if (!src) {
-      return el('div', 'promo-empty', emptyText || 'Pegá la URL del video desde ⚙️ Personalizar.');
-    }
-
-    var yt = youtubeId(src);
-    if (yt) {
-      var tube = el('iframe');
-      tube.src = 'https://www.youtube-nocookie.com/embed/' + yt +
-        '?autoplay=1&mute=1&loop=1&playlist=' + yt + '&playsinline=1&rel=0&modestbranding=1';
-      tube.title = 'Video de ' + (cfg.brand || 'promoción');
-      tube.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
-      tube.allowFullscreen = true;
-      tube.loading = 'lazy';
-      return tube;
-    }
-
-    var vimeo = vimeoId(src);
-    if (vimeo) {
-      var player = el('iframe');
-      player.src = 'https://player.vimeo.com/video/' + vimeo + '?background=1&autoplay=1&muted=1&loop=1';
-      player.title = 'Video de ' + (cfg.brand || 'promoción');
-      player.allow = 'autoplay; fullscreen; picture-in-picture';
-      player.allowFullscreen = true;
-      player.loading = 'lazy';
-      return player;
-    }
-
-    if (isVideoFile(src)) {
-      var video = el('video');
-      video.src = src;
-      video.autoplay = true;
-      video.muted = true;
-      video.loop = true;
-      video.controls = true;
-      video.playsInline = true;
-      video.preload = 'metadata';
-      return video;
-    }
-
-    var frame = el('iframe');
-    frame.src = src;
-    frame.title = 'Video de ' + (cfg.brand || 'promoción');
-    frame.allow = 'autoplay; fullscreen; picture-in-picture';
-    frame.allowFullscreen = true;
-    frame.loading = 'lazy';
-    return frame;
+  function playlistUrls(cfg) {
+    var list = cleanVideoList(cfg && cfg.videoUrls);
+    if (!list.length && cfg && mediaUrl(cfg.videoUrl)) list = [cfg.videoUrl.trim()];
+    return list;
   }
 
-  function buildVideo(cfg) {
+  function stopMedia(key) {
+    var player = mediaPlayers[key];
+    if (!player) return;
+    mediaPlayers[key] = null;
+    try { player.destroy(); } catch (error) { /* nada */ }
+  }
+
+  function mountPlaylist(key, stage, cfg, options) {
+    stopMedia(key);
+    var player = createPlaylist(stage, cfg, options || {});
+    mediaPlayers[key] = player;
+    return player;
+  }
+
+  function watchVimeoEnd(frame, onEnd) {
+    var handler = function (event) {
+      if (!event.origin || event.origin.indexOf('vimeo.com') === -1) return;
+      var data = event.data;
+      if (typeof data === 'string') {
+        try { data = JSON.parse(data); } catch (error) { return; }
+      }
+      if (!data) return;
+      if (data.event === 'ready') {
+        try {
+          frame.contentWindow.postMessage(JSON.stringify({ method: 'addEventListener', value: 'ended' }), '*');
+        } catch (error) { /* sin postMessage */ }
+        return;
+      }
+      if (data.event === 'ended' || data.event === 'finish') onEnd();
+    };
+    window.addEventListener('message', handler);
+    frame.addEventListener('load', function () {
+      try {
+        frame.contentWindow.postMessage(JSON.stringify({ method: 'addEventListener', value: 'ended' }), '*');
+      } catch (error) { /* sin postMessage */ }
+    });
+    return handler;
+  }
+
+  /* Reproduce una lista de URLs en orden. Al terminar la última vuelve a la
+     primera. YouTube y Vimeo usan su API para avisar el final; los archivos
+     .mp4/.webm usan el evento "ended" del propio <video>. */
+  function createPlaylist(stage, cfg, options) {
+    var urls = playlistUrls(cfg);
+    var entry = {
+      index: 0,
+      token: 0,
+      failures: 0,
+      destroyed: false,
+      yt: null,
+      video: null,
+      vimeoHandler: null
+    };
+
+    if (!urls.length) {
+      stage.appendChild(el(
+        'div',
+        options.emptyClass || 'promo-empty',
+        options.empty || 'Pegá la URL del video desde ⚙️ Personalizar.'
+      ));
+      entry.destroy = function () { entry.destroyed = true; };
+      return entry;
+    }
+
+    function clearCurrent() {
+      if (entry.video) {
+        try { entry.video.pause(); } catch (error) { /* nada */ }
+        entry.video.removeAttribute('src');
+        try { entry.video.load(); } catch (error) { /* nada */ }
+        entry.video = null;
+      }
+      if (entry.yt) {
+        try { entry.yt.destroy(); } catch (error) { /* ya destruido */ }
+        entry.yt = null;
+      }
+      if (entry.vimeoHandler) {
+        window.removeEventListener('message', entry.vimeoHandler);
+        entry.vimeoHandler = null;
+      }
+      stage.innerHTML = '';
+    }
+
+    function failCurrent() {
+      entry.failures += 1;
+      if (entry.failures >= urls.length) {
+        clearCurrent();
+        stage.appendChild(el(
+          'div',
+          options.emptyClass || 'promo-empty',
+          'No se pudo reproducir la lista de videos.'
+        ));
+        return;
+      }
+      advance();
+    }
+
+    function advance() {
+      if (entry.destroyed) return;
+      show((entry.index + 1) % urls.length);
+    }
+
+    function show(index) {
+      if (entry.destroyed) return;
+      entry.index = index;
+      entry.token += 1;
+      var token = entry.token;
+      clearCurrent();
+
+      var value = urls[index];
+      var src = mediaUrl(value);
+      if (!src) {
+        advance();
+        return;
+      }
+
+      var yt = youtubeId(src);
+      var vimeo = vimeoId(src);
+      var single = urls.length === 1;
+
+      if (yt && single) {
+        var tube = el('iframe');
+        tube.src = 'https://www.youtube-nocookie.com/embed/' + yt +
+          '?autoplay=1&mute=1&loop=1&playlist=' + yt +
+          '&playsinline=1&rel=0&modestbranding=1' +
+          (options.controls === false ? '&controls=0' : '');
+        tube.title = 'Video de ' + (cfg.brand || 'promoción');
+        tube.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+        tube.allowFullscreen = true;
+        tube.loading = 'lazy';
+        stage.appendChild(tube);
+        return;
+      }
+
+      if (yt) {
+        var holder = el('div', 'playlist-frame');
+        stage.appendChild(holder);
+        loadYouTubeApi().then(function (YT) {
+          if (entry.destroyed || token !== entry.token) return;
+          entry.yt = new YT.Player(holder, {
+            videoId: yt,
+            playerVars: {
+              autoplay: 1,
+              mute: 1,
+              controls: options.controls === false ? 0 : 1,
+              rel: 0,
+              playsinline: 1,
+              modestbranding: 1
+            },
+            events: {
+              onReady: function (event) {
+                if (entry.destroyed || token !== entry.token) return;
+                entry.failures = 0;
+                try { event.target.playVideo(); } catch (error) { /* autoplay bloqueado */ }
+              },
+              onStateChange: function (event) {
+                if (entry.destroyed || token !== entry.token) return;
+                if (event.data === 0) advance();
+              },
+              onError: function () {
+                if (entry.destroyed || token !== entry.token) return;
+                failCurrent();
+              }
+            }
+          });
+        }).catch(function () {
+          if (entry.destroyed || token !== entry.token) return;
+          var fallback = el('iframe');
+          fallback.src = 'https://www.youtube-nocookie.com/embed/' + yt +
+            '?autoplay=1&mute=1&playsinline=1&rel=0&modestbranding=1';
+          fallback.title = 'Video de ' + (cfg.brand || 'promoción');
+          fallback.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+          fallback.allowFullscreen = true;
+          stage.appendChild(fallback);
+        });
+        return;
+      }
+
+      if (vimeo) {
+        var player = el('iframe');
+        player.src = 'https://player.vimeo.com/video/' + vimeo +
+          '?autoplay=1&muted=1&loop=' + (single ? '1' : '0') + '&api=1' +
+          (options.controls === false ? '&controls=0' : '&controls=1');
+        player.title = 'Video de ' + (cfg.brand || 'promoción');
+        player.allow = 'autoplay; fullscreen; picture-in-picture';
+        player.allowFullscreen = true;
+        player.loading = 'lazy';
+        stage.appendChild(player);
+        if (!single) {
+          entry.vimeoHandler = watchVimeoEnd(player, function () {
+            if (entry.destroyed || token !== entry.token) return;
+            advance();
+          });
+        }
+        return;
+      }
+
+      if (isVideoFile(src)) {
+        var video = el('video');
+        video.src = src;
+        video.autoplay = true;
+        video.muted = true;
+        video.loop = single;
+        video.controls = options.controls !== false;
+        video.playsInline = true;
+        video.preload = 'metadata';
+        video.addEventListener('loadeddata', function () {
+          if (entry.destroyed || token !== entry.token) return;
+          entry.failures = 0;
+        });
+        video.addEventListener('ended', function () {
+          if (entry.destroyed || token !== entry.token) return;
+          advance();
+        });
+        video.addEventListener('error', function () {
+          if (entry.destroyed || token !== entry.token) return;
+          failCurrent();
+        });
+        entry.video = video;
+        stage.appendChild(video);
+        var started = video.play();
+        if (started && started.catch) started.catch(function () { /* requiere un clic */ });
+        return;
+      }
+
+      // Embeds genéricos: no hay forma confiable de detectar el final, así que
+      // se muestran y quedan ahí (el resto de la lista no avanza solo).
+      var frame = el('iframe');
+      frame.src = src;
+      frame.title = 'Video de ' + (cfg.brand || 'promoción');
+      frame.allow = 'autoplay; fullscreen; picture-in-picture';
+      frame.allowFullscreen = true;
+      frame.loading = 'lazy';
+      stage.appendChild(frame);
+    }
+
+    entry.destroy = function () {
+      entry.destroyed = true;
+      entry.token += 1;
+      clearCurrent();
+    };
+
+    show(0);
+    return entry;
+  }
+
+  function buildVideo(side, cfg) {
     var stage = el('div', 'promo-stage promo-video');
-    stage.appendChild(buildVideoMedia(cfg));
+    mountPlaylist(side, stage, cfg, { controls: true });
     return stage;
   }
 
   function buildCenterVideo(cfg) {
     var stage = el('div', 'center-video-stage');
-    stage.appendChild(buildVideoMedia(cfg, 'Pegá la URL del video desde ⚙️ Personalizar → Centro.'));
+    mountPlaylist('center', stage, cfg, {
+      controls: true,
+      empty: 'Pegá la URL del video desde ⚙️ Personalizar → Centro.'
+    });
     return stage;
   }
 
@@ -525,6 +809,7 @@
     if (!root) return;
     var cfg = config[side];
 
+    stopMedia(side);
     root.hidden = false;
     root.dataset.mode = cfg.mode;
     root.innerHTML = '';
@@ -542,7 +827,7 @@
 
     var card = el('div', 'promo-card');
     card.appendChild(buildHead(side, cfg));
-    card.appendChild(cfg.mode === 'video' ? buildVideo(cfg) : buildCarousel(side, cfg));
+    card.appendChild(cfg.mode === 'video' ? buildVideo(side, cfg) : buildCarousel(side, cfg));
     card.appendChild(buildCta(cfg));
     card.appendChild(buildEdit(side));
     root.appendChild(card);
@@ -556,15 +841,23 @@
     startAuto(side);
   }
 
+  function applyCenterGames() {
+    if (typeof window.evento7SetGameVisibility === 'function') {
+      window.evento7SetGameVisibility(config.center.games || DEFAULTS.center.games);
+    }
+  }
+
   function renderCenter() {
     var video = document.getElementById('centerVideo');
     if (!video) return;
     var cfg = config.center;
     var isVideo = cfg.mode === 'video';
+    stopMedia('center');
     video.hidden = !isVideo;
     video.innerHTML = '';
     if (isVideo) video.appendChild(buildCenterVideo(cfg));
     document.body.classList.toggle('center-video', isVideo);
+    applyCenterGames();
   }
 
   function renderAll() {
@@ -915,7 +1208,9 @@
     if (!node) return;
     node.dataset.state = state;
     if (state === 'ready') {
-      node.textContent = 'Nube conectada: al publicar, el cambio se ve en todos los dispositivos.';
+      node.textContent = hasLocalDraft
+        ? 'Nube conectada. Hay un borrador local sin publicar: se mantiene en este equipo.'
+        : 'Nube conectada: al publicar, el cambio se ve en todos los dispositivos.';
     } else if (state === 'error') {
       node.textContent = 'No se pudo conectar con la nube: los cambios quedan solo en este equipo.';
       if (detail) console.warn('evento7: nube no disponible', detail);
@@ -943,14 +1238,26 @@
               return;
             }
             var data = snapshot.data();
-            config[side] = normalize(data, DEFAULTS[side]);
+            published[side] = normalize(data, DEFAULTS[side]);
             // El centro viaja en el documento del costado izquierdo para no
             // tocar las reglas de Firestore ya publicadas.
-            if (side === 'left') config.center = normalizeCenter(data.center, DEFAULTS.center);
-            if (side === 'left') config.popups = normalizePopups(data.popups, DEFAULTS.popups);
-            saveLocalQuiet(config);
-            renderSide(side);
-            if (side === 'left') renderCenter();
+            if (side === 'left') {
+              published.center = normalizeCenter(data.center, DEFAULTS.center);
+              published.popups = normalizePopups(data.popups, DEFAULTS.popups);
+            }
+
+            // Un borrador local (guardado sin código) gana hasta que se
+            // publique o se descarte. Así no se pierde al recargar.
+            if (!hasLocalDraft) {
+              config[side] = clone(published[side]);
+              if (side === 'left') {
+                config.center = clone(published.center);
+                config.popups = clone(published.popups);
+              }
+              saveLocalQuiet(config);
+              renderSide(side);
+              if (side === 'left') renderCenter();
+            }
             setCloudState('ready');
           },
           function (error) {
@@ -965,6 +1272,8 @@
   }
 
   function serializeSide(side) {
+    var videos = cleanVideoList(side.videoUrls);
+    if (!videos.length && mediaUrl(side.videoUrl)) videos = [side.videoUrl.trim()];
     return {
       mode: side.mode,
       brand: side.brand || '',
@@ -972,7 +1281,8 @@
       tagline: side.tagline || '',
       link: side.link || '',
       linkLabel: side.linkLabel || '',
-      videoUrl: side.videoUrl || '',
+      videoUrl: videos[0] || '',
+      videoUrls: videos,
       cards: (side.cards || []).slice(0, MAX_CARDS).map(function (card) {
         return {
           image: card.image || '',
@@ -986,9 +1296,19 @@
   }
 
   function serializeCenter(center) {
+    var videos = cleanVideoList(center && center.videoUrls);
+    if (!videos.length && center && mediaUrl(center.videoUrl)) videos = [center.videoUrl.trim()];
+    var games = { guess: true, before: true, wheel: true };
+    if (center && center.games && typeof center.games === 'object') {
+      GAMES.forEach(function (game) {
+        if (typeof center.games[game] === 'boolean') games[game] = center.games[game];
+      });
+    }
     return {
       mode: center && center.mode === 'video' ? 'video' : 'games',
-      videoUrl: (center && center.videoUrl) || ''
+      videoUrl: videos[0] || '',
+      videoUrls: videos,
+      games: games
     };
   }
 
@@ -1043,6 +1363,7 @@
     };
     document.getElementById('fCode').value = readCode();
     document.getElementById('saveState').textContent = '';
+    updateDraftNotice();
     syncForm();
     if (cloudState === 'error') setCloudState('error');
     if (typeof dialog.showModal === 'function') dialog.showModal();
@@ -1094,6 +1415,7 @@
 
     document.getElementById('fieldGrid').hidden = isPopups;
     document.getElementById('popupFields').hidden = !isPopups;
+    document.getElementById('centerGames').hidden = true;
 
     if (isPopups) {
       document.getElementById('videoFields').hidden = true;
@@ -1118,12 +1440,21 @@
       document.getElementById('fLink').value = side.link || '';
       document.getElementById('fLinkLabel').value = side.linkLabel || '';
     }
-    document.getElementById('fVideoUrl').value = side.videoUrl || '';
 
+    if (isCenter) {
+      var games = side.games || DEFAULTS.center.games;
+      var toggles = document.querySelectorAll('[data-game-toggle]');
+      for (var k = 0; k < toggles.length; k++) {
+        toggles[k].checked = games[toggles[k].dataset.gameToggle] !== false;
+      }
+    }
+
+    document.getElementById('centerGames').hidden = !isCenter || side.mode !== 'games';
     document.getElementById('videoFields').hidden = side.mode !== 'video';
     document.getElementById('cardFields').hidden = isCenter || side.mode !== 'cards';
     document.getElementById('resetSide').textContent = isCenter ? 'Restablecer el centro' : 'Restablecer este costado';
 
+    if (side.mode === 'video') renderVideoEditor();
     if (!isCenter) renderCardsEditor();
   }
 
@@ -1132,13 +1463,111 @@
     var side = draftSide();
     if (!side) return;
     side.mode = document.getElementById('fMode').value;
-    side.videoUrl = document.getElementById('fVideoUrl').value.trim();
-    if (activeSide === 'center') return;
+
+    var videos = (side.videoUrls || []).map(function (url) {
+      return typeof url === 'string' ? url.trim() : '';
+    }).filter(Boolean);
+    side.videoUrl = videos[0] || '';
+
+    if (activeSide === 'center') {
+      var toggles = document.querySelectorAll('[data-game-toggle]');
+      side.games = side.games || DEFAULTS.center.games;
+      for (var i = 0; i < toggles.length; i++) {
+        side.games[toggles[i].dataset.gameToggle] = toggles[i].checked;
+      }
+      return;
+    }
+
     side.brand = document.getElementById('fBrand').value.trim();
     side.title = document.getElementById('fTitle').value.trim();
     side.tagline = document.getElementById('fTagline').value.trim();
     side.link = document.getElementById('fLink').value.trim();
     side.linkLabel = document.getElementById('fLinkLabel').value.trim();
+  }
+
+  function updateVideoCount() {
+    var side = draftSide();
+    var count = document.getElementById('videoCount');
+    if (!side || !count) return;
+    var filled = (side.videoUrls || []).filter(function (url) {
+      return typeof url === 'string' && url.trim();
+    }).length;
+    count.textContent = filled + ' de ' + MAX_VIDEOS;
+  }
+
+  function swapVideo(side, from, to) {
+    if (to < 0 || to >= side.videoUrls.length) return;
+    var moved = side.videoUrls.splice(from, 1)[0];
+    side.videoUrls.splice(to, 0, moved);
+    side.videoUrl = (side.videoUrls[0] || '').trim();
+    renderVideoEditor();
+  }
+
+  function buildVideoRow(side, url, index) {
+    var row = el('div', 'playlist-item');
+    row.appendChild(el('span', 'playlist-index', String(index + 1)));
+
+    var input = el('input', 'playlist-url');
+    input.type = 'url';
+    input.placeholder = index === 0
+      ? 'https://www.youtube.com/watch?v=... o https://.../video.mp4'
+      : 'https://... (siguiente video)';
+    input.value = url || '';
+    input.addEventListener('input', function () {
+      side.videoUrls[index] = input.value;
+      if (index === 0) side.videoUrl = input.value.trim();
+      updateVideoCount();
+    });
+    row.appendChild(input);
+
+    var actions = el('div', 'playlist-actions');
+
+    var up = el('button', 'playlist-move', '↑');
+    up.type = 'button';
+    up.title = 'Mover antes';
+    up.setAttribute('aria-label', 'Mover el video ' + (index + 1) + ' antes');
+    up.disabled = index === 0;
+    up.addEventListener('click', function () { swapVideo(side, index, index - 1); });
+    actions.appendChild(up);
+
+    var down = el('button', 'playlist-move', '↓');
+    down.type = 'button';
+    down.title = 'Mover después';
+    down.setAttribute('aria-label', 'Mover el video ' + (index + 1) + ' después');
+    down.disabled = index === side.videoUrls.length - 1;
+    down.addEventListener('click', function () { swapVideo(side, index, index + 1); });
+    actions.appendChild(down);
+
+    var remove = el('button', 'card-remove small', 'Quitar');
+    remove.type = 'button';
+    remove.addEventListener('click', function () {
+      side.videoUrls.splice(index, 1);
+      if (!side.videoUrls.length) side.videoUrls.push('');
+      side.videoUrl = (side.videoUrls[0] || '').trim();
+      renderVideoEditor();
+    });
+    actions.appendChild(remove);
+
+    row.appendChild(actions);
+    return row;
+  }
+
+  function renderVideoEditor() {
+    var side = draftSide();
+    var editor = document.getElementById('videoEditor');
+    if (!side || !editor) return;
+
+    if (!Array.isArray(side.videoUrls)) side.videoUrls = [];
+    if (!side.videoUrls.length) side.videoUrls.push('');
+
+    editor.innerHTML = '';
+    side.videoUrls.forEach(function (url, index) {
+      editor.appendChild(buildVideoRow(side, url, index));
+    });
+
+    updateVideoCount();
+    var add = document.getElementById('addVideo');
+    if (add) add.disabled = side.videoUrls.length >= MAX_VIDEOS;
   }
 
   function switchSide(next) {
@@ -1433,9 +1862,33 @@
     }
   }
 
+  function rawVideos(owner) {
+    var list = ((owner && owner.videoUrls) || []).map(function (url) {
+      return typeof url === 'string' ? url.trim() : '';
+    }).filter(Boolean);
+    if (!list.length && owner && typeof owner.videoUrl === 'string' && owner.videoUrl.trim()) {
+      list = [owner.videoUrl.trim()];
+    }
+    return list;
+  }
+
+  function validateVideos(owner, label) {
+    var list = rawVideos(owner);
+    if (!list.length) return label + ': agregá al menos un video.';
+    for (var i = 0; i < list.length; i++) {
+      if (!mediaUrl(list[i])) {
+        return label + ': el video ' + (i + 1) + ' no parece una URL válida.';
+      }
+    }
+    return '';
+  }
+
   function validateSide(side) {
     if (side.link && !safeUrl(side.link)) return 'El link del botón no parece una URL válida.';
-    if (side.mode === 'video' && !mediaUrl(side.videoUrl)) return 'Pegá una URL de video válida.';
+    if (side.mode === 'video') {
+      var videoError = validateVideos(side, 'Lista de videos');
+      if (videoError) return videoError;
+    }
     if (side.mode === 'cards' && !side.cards.length) return 'Agregá al menos una tarjeta.';
     for (var i = 0; i < (side.cards || []).length; i++) {
       var card = side.cards[i];
@@ -1451,8 +1904,11 @@
 
   function validateCenter(center) {
     if (!center) return 'No se pudo leer la configuración del centro.';
-    if (center.mode === 'video' && !mediaUrl(center.videoUrl)) {
-      return 'Centro: pegá una URL de video válida.';
+    if (center.mode === 'video') {
+      return validateVideos(center, 'Centro');
+    }
+    if (!center.games || (!center.games.guess && !center.games.before && !center.games.wheel)) {
+      return 'Dejá visible al menos un juego en el centro.';
     }
     return '';
   }
@@ -1488,6 +1944,41 @@
     button.textContent = saving ? 'Publicando…' : 'Guardar y publicar';
   }
 
+  function updateDraftNotice() {
+    var node = document.getElementById('draftState');
+    var button = document.getElementById('discardDraft');
+    if (node) {
+      node.hidden = !hasLocalDraft;
+      if (hasLocalDraft) {
+        node.textContent = 'Hay cambios guardados solo en este equipo. Se mantienen al recargar; para que los vean todos, publicá con el código.';
+      }
+    }
+    if (button) button.hidden = !hasLocalDraft;
+  }
+
+  function discardDraft() {
+    if (!hasLocalDraft) return;
+    clearLocalDraft();
+    var base = readLocal() || blankConfig();
+    SIDES.forEach(function (side) {
+      if (published[side]) base[side] = clone(published[side]);
+    });
+    if (published.center) base.center = clone(published.center);
+    if (published.popups) base.popups = clone(published.popups);
+
+    config = base;
+    saveLocalQuiet(config);
+    renderAll();
+    if (draft) {
+      draft = clone(config);
+      syncForm();
+    }
+    updateDraftNotice();
+    setCloudState(cloudState);
+    setSaveState('Se descartaron los cambios locales. Ahora ves la versión publicada.', 'ok');
+    toast('Se descartaron los cambios locales.');
+  }
+
   function publish() {
     if (!draft) return;
     readScalars();
@@ -1513,11 +2004,18 @@
 
     if (!code) {
       config = clone(draft);
-      saveLocal(config);
+      var savedDraft = saveLocalDraft(config);
+      hasLocalDraft = savedDraft;
       renderAll();
+      updateDraftNotice();
+      setCloudState(cloudState);
       setSaving(false);
-      setSaveState('Guardado en este equipo. Para publicarlo en todos lados, ingresá el código de edición.', 'warn');
-      toast('Guardado local. Falta el código para publicar.');
+      if (savedDraft) {
+        setSaveState('Guardado como borrador en este equipo (se mantiene al recargar). Para publicarlo en todos lados, ingresá el código de edición.', 'warn');
+        toast('Guardado local. Falta el código para publicar.');
+      } else {
+        setSaveState('Los cambios se aplicaron, pero no se pudieron guardar en este equipo. Probá achicar las imágenes.', 'error');
+      }
       return;
     }
 
@@ -1525,7 +2023,9 @@
       rememberCode(code);
       config = clone(draft);
       saveLocal(config);
+      clearLocalDraft();
       renderAll();
+      updateDraftNotice();
       setSaving(false);
       setCloudState('ready');
       setSaveState('Publicado ✓ Se ve en todos los dispositivos.', 'ok');
@@ -1588,6 +2088,8 @@
       side.mode = this.value;
       document.getElementById('videoFields').hidden = side.mode !== 'video';
       document.getElementById('cardFields').hidden = activeSide === 'center' || side.mode !== 'cards';
+      document.getElementById('centerGames').hidden = activeSide !== 'center' || side.mode !== 'games';
+      if (side.mode === 'video') renderVideoEditor();
     });
 
     document.getElementById('addCard').addEventListener('click', function () {
@@ -1596,6 +2098,36 @@
       side.cards.push({ image: '', imageBack: '', title: '', text: '', link: side.link || '' });
       renderCardsEditor();
     });
+
+    document.getElementById('addVideo').addEventListener('click', function () {
+      var side = draftSide();
+      if (!side || side.videoUrls.length >= MAX_VIDEOS) return;
+
+      // Si la última fila está vacía, llevamos el foco ahí en vez de sumar
+      // otra fila vacía.
+      var last = side.videoUrls.length - 1;
+      if (last >= 0 && !String(side.videoUrls[last] || '').trim()) {
+        var empty = document.querySelectorAll('#videoEditor .playlist-url')[last];
+        if (empty) empty.focus();
+        return;
+      }
+
+      side.videoUrls.push('');
+      renderVideoEditor();
+      var inputs = document.querySelectorAll('#videoEditor .playlist-url');
+      if (inputs.length) inputs[inputs.length - 1].focus();
+    });
+
+    var gameToggles = document.querySelectorAll('[data-game-toggle]');
+    for (var g = 0; g < gameToggles.length; g++) {
+      gameToggles[g].addEventListener('change', function () {
+        if (activeSide !== 'center' || !draft) return;
+        draft.center.games[this.dataset.gameToggle] = this.checked;
+      });
+    }
+
+    var discard = document.getElementById('discardDraft');
+    if (discard) discard.addEventListener('click', discardDraft);
 
     document.getElementById('resetSide').addEventListener('click', resetSide);
     form.addEventListener('submit', function (event) {
@@ -1614,10 +2146,17 @@
   }
 
   function init() {
-    var local = readLocal();
-    if (local) config = local;
+    var localDraft = readLocalDraft();
+    if (localDraft) {
+      config = localDraft;
+      hasLocalDraft = true;
+    } else {
+      var local = readLocal();
+      if (local) config = local;
+    }
     renderAll();
     wire();
+    updateDraftNotice();
     connectCloud();
   }
 
