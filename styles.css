@@ -977,9 +977,8 @@ body.center-video .games-col > .panel { display: none; }
   border: 0;
   display: block;
   background: #140c1c;
+  object-fit: cover;
 }
-
-.center-video-stage video { object-fit: contain; }
 
 @media (min-width: 1000px) {
   .center-video-stage { max-width: min(100%, calc((100vh - 210px) * 16 / 9)); }

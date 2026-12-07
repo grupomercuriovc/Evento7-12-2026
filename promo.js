@@ -91,7 +91,8 @@
       mode: 'games', // 'games' | 'video'
       videoUrl: '',
       videoUrls: [],
-      games: { guess: true, before: true, wheel: true }
+      games: { guess: true, before: true, wheel: true },
+      showWatermark: true
     },
     popups: [
       { combo: '', videoUrl: '' },
@@ -651,6 +652,12 @@
           if (entry.destroyed || token !== entry.token) return;
           entry.failures = 0;
         });
+        video.addEventListener('loadedmetadata', function () {
+          if (!video.videoWidth || !video.videoHeight) return;
+          var ratio = video.videoWidth / video.videoHeight;
+          stage.style.aspectRatio = video.videoWidth + ' / ' + video.videoHeight;
+          stage.style.width = 'min(100%, calc((100vh - 72px) * ' + ratio.toFixed(4) + '))';
+        });
         video.addEventListener('ended', function () {
           if (entry.destroyed || token !== entry.token) return;
           advance();
@@ -858,6 +865,7 @@
     if (isVideo) video.appendChild(buildCenterVideo(cfg));
     document.body.classList.toggle('center-video', isVideo);
     applyCenterGames();
+    document.body.classList.toggle('show-watermark', cfg.showWatermark !== false);
   }
 
   function renderAll() {
@@ -1475,6 +1483,7 @@
       for (var i = 0; i < toggles.length; i++) {
         side.games[toggles[i].dataset.gameToggle] = toggles[i].checked;
       }
+      side.showWatermark = document.getElementById('fShowWatermark').checked;
       return;
     }
 
