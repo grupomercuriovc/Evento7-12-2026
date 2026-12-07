@@ -1,0 +1,51 @@
+rules_version = '2';
+
+// serviciAR · evento7
+// - Los costados (sides) se leen público: es una página de evento.
+// - Para escribir hay que mandar, en el mismo batch, el documento guardián
+//   guards/edicion con el código de edición y el timestamp del commit.
+//   Así una escritura vieja no se puede reutilizar (replay) y el código
+//   nunca queda guardado en un documento legible.
+//
+// IMPORTANTE: este es un archivo de ejemplo. El `proof` real no se versiona.
+// Copiá este archivo a `firestore.rules` y reemplazá REPLACE_WITH_EDIT_PROOF
+// por el código de edición (se entrega aparte).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function editFresh() {
+      let guard = getAfter(/databases/$(database)/documents/guards/edicion);
+      return guard.data.proof == 'REPLACE_WITH_EDIT_PROOF'
+          && guard.data.at == request.time;
+    }
+
+    function sideOk() {
+      let d = request.resource.data;
+      return d.mode in ['cards', 'video', 'off']
+        && (!('brand' in d) || (d.brand is string && d.brand.size() <= 80))
+        && (!('title' in d) || (d.title is string && d.title.size() <= 80))
+        && (!('tagline' in d) || (d.tagline is string && d.tagline.size() <= 180))
+        && (!('link' in d) || (d.link is string && d.link.size() <= 500))
+        && (!('linkLabel' in d) || (d.linkLabel is string && d.linkLabel.size() <= 80))
+        && (!('videoUrl' in d) || (d.videoUrl is string && d.videoUrl.size() <= 800))
+        && (!('cards' in d) || (d.cards is list && d.cards.size() <= 4));
+    }
+
+    match /sides/{sideId} {
+      allow read: if true;
+      allow create, update: if sideId in ['left', 'right'] && editFresh() && sideOk();
+      allow delete: if false;
+    }
+
+    match /guards/edicion {
+      allow read: if false;
+      allow create, update: if request.resource.data.proof == 'REPLACE_WITH_EDIT_PROOF'
+                            && request.resource.data.at == request.time;
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

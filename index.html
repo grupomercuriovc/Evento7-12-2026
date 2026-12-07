@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#8034c5">
+  <meta name="description" content="Juegos y demo interactiva para presentar serviciAR y Mercurio en el evento.">
+  <title>serviciAR en el evento · presentación y juegos</title>
+  <link rel="icon" href="assets/qr-serviciar.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="data.js" defer></script>
+  <script src="firebase-config.js" defer></script>
+  <script src="app.js" defer></script>
+  <script src="promo.js" defer></script>
+</head>
+<body data-mode="stand">
+  <div class="shell">
+
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-name">servici<span>AR</span></div>
+        <div class="brand-sub">Una solución de Mercurio · tecnología para la zona</div>
+      </div>
+      <div class="top-actions">
+        <label class="size-picker" for="stageSize">
+          <span class="size-picker-label">Tamaño</span>
+          <select id="stageSize" class="size-select" title="Tamaño de la pantalla central">
+            <option value="wide" selected>Centro amplio</option>
+            <option value="balanced">Equilibrado</option>
+            <option value="max">Centro máximo</option>
+            <option value="slim">Laterales chicos</option>
+            <option value="custom" disabled>Personalizado</option>
+          </select>
+        </label>
+        <button type="button" id="openQrTop" class="icon-btn" aria-label="Ver QR para probar" title="Ver QR">▦</button>
+        <button type="button" id="fullscreenBtn" class="icon-btn" aria-label="Pantalla completa" title="Pantalla completa (F)">⛶</button>
+        <button type="button" id="openSettings" class="icon-btn" aria-label="Personalizar la pantalla" title="Personalizar la pantalla">⚙️</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero" aria-labelledby="heroTitle">
+        <p class="eyebrow">Presentación interactiva</p>
+        <h1 id="heroTitle">Encontrá el servicio,<br>contá la idea, ganá un sticker.</h1>
+        <p class="hero-copy">Tres dinámicas simples con las <strong>28 especialidades</strong> reales de serviciar.info. Elegí el modo según el espacio y jugá.</p>
+        <div class="hero-chips" aria-label="Datos del catálogo">
+          <span>28 rubros</span>
+          <span>15 s por reto</span>
+          <span>Contacto por WhatsApp</span>
+        </div>
+      </section>
+
+      <div class="stage-grid">
+        <aside class="promo-rail promo-left" id="promoLeft" aria-label="Promoción del costado izquierdo"></aside>
+
+        <div class="rail-resizer" id="resizeLeft" role="separator" aria-orientation="vertical" aria-label="Ajustar el ancho del panel izquierdo" aria-valuemin="10" aria-valuemax="45" aria-valuenow="25" tabindex="0" title="Arrastrá para cambiar el ancho · doble clic para restablecer"><span class="rail-grip" aria-hidden="true"></span></div>
+
+        <div class="games-col">
+          <nav class="tabs" role="tablist" aria-label="Juegos">
+            <button type="button" id="tab-guess" class="tab" role="tab" aria-selected="true" aria-controls="panel-guess" data-game="guess">
+              <span class="tab-num">01</span><span class="tab-text"><strong>Adivina el rubro</strong><small>Reto de 15 segundos</small></span>
+            </button>
+            <button type="button" id="tab-before" class="tab" role="tab" aria-selected="false" aria-controls="panel-before" data-game="before">
+              <span class="tab-num">02</span><span class="tab-text"><strong>Antes / Después</strong><small>Demo en dos pasos</small></span>
+            </button>
+            <button type="button" id="tab-wheel" class="tab" role="tab" aria-selected="false" aria-controls="panel-wheel" data-game="wheel">
+              <span class="tab-num">03</span><span class="tab-text"><strong>Ruleta</strong><small>Reto / dato / sticker</small></span>
+            </button>
+          </nav>
+
+          <section id="panel-guess" class="panel" role="tabpanel" aria-labelledby="tab-guess">
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">Juego 01</p>
+                <h2>Adivina el rubro</h2>
+              </div>
+              <p class="score" id="guessScore" aria-live="polite">Aciertos 0 · Errores 0</p>
+            </div>
+            <p class="panel-lead">Una situación cotidiana. Tenés 15 segundos para decir qué servicio buscarías. Después mostramos cómo se resuelve en serviciAR.</p>
+
+            <div class="scenario-box" id="scenarioBox">
+              <img id="scenarioImage" class="scenario-img" alt="" decoding="async" hidden>
+              <img id="answerImage" class="scenario-answer-img" alt="" decoding="async" hidden>
+              <div class="scenario-copy">
+                <div class="scenario-copy-front">
+                  <span class="card-label">Situación</span>
+                  <p id="scenarioText" aria-live="polite">Cargando…</p>
+                </div>
+                <div class="scenario-copy-back">
+                  <span class="card-label">Respuesta</span>
+                  <strong id="answerName"></strong>
+                </div>
+              </div>
+            </div>
+            <span id="answerAnnounce" class="sr-only" role="status" aria-live="polite"></span>
+
+            <div class="timer-row" aria-label="Tiempo restante">
+              <span class="timer-num" id="timerNum">15</span>
+              <div class="timer-track"><div class="timer-fill" id="timerFill"></div></div>
+              <span class="timer-unit">s</span>
+            </div>
+
+            <div class="answer" id="guessAnswer" hidden>
+              <div class="answer-copy">
+                <span class="card-label">Cómo se resuelve</span>
+                <p>En serviciar.info buscás ese rubro y contactás al profesional por WhatsApp.</p>
+                <a id="answerLink" class="btn primary" href="https://serviciar.info" target="_blank" rel="noopener">Ver en serviciAR ↗</a>
+              </div>
+            </div>
+
+            <div class="actions">
+              <button type="button" id="guessStart" class="btn primary">Empezar (15 s)</button>
+              <button type="button" id="guessReveal" class="btn ghost" disabled>Revelar ahora</button>
+              <button type="button" id="guessNext" class="btn ghost">Siguiente →</button>
+              <span id="guessVerdict" class="verdict" hidden>
+                <button type="button" id="guessHit" class="btn ok">✓ Acertó</button>
+                <button type="button" id="guessMiss" class="btn bad">✗ No acertó</button>
+              </span>
+            </div>
+            <p class="hint-keys">Atajos: <kbd>Espacio</kbd> empezar o revelar · <kbd>N</kbd> siguiente</p>
+          </section>
+
+          <section id="panel-before" class="panel" role="tabpanel" aria-labelledby="tab-before" hidden>
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">Demo en vivo · 10 segundos</p>
+                <h2>El antes y el después</h2>
+              </div>
+            </div>
+            <p class="panel-lead">El caos de buscar un proveedor por mil medios y la misma situación resuelta en dos pasos con serviciar.info.</p>
+
+            <label class="field-label" for="scenarioSelect">Ejemplo</label>
+            <select id="scenarioSelect" class="select"></select>
+
+            <div class="compare" id="compare" data-phase="before">
+              <article class="compare-card before-card">
+                <img class="compare-img" src="assets/juego-2/antes.jpg" alt="Persona frustrada buscando un proveedor por varios medios a la vez" decoding="async">
+                <span class="card-label">Antes</span>
+                <h3>Se hace difícil</h3>
+                <ol id="beforeList"></ol>
+                <p class="card-note">Muchos pasos y poca certeza.</p>
+              </article>
+              <article class="compare-card after-card">
+                <img class="compare-img" src="assets/juego-2/despues.jpg" alt="Persona usando serviciar.info desde el celular, de forma simple" decoding="async">
+                <span class="card-label">Después</span>
+                <h3>Se hace simple</h3>
+                <ol>
+                  <li>Entrás a serviciar.info y elegís el rubro: <strong id="afterCategory">—</strong></li>
+                  <li>Contactás al profesional por WhatsApp</li>
+                </ol>
+                <p class="card-note">Dos pasos, claro y directo.</p>
+              </article>
+            </div>
+
+            <div class="timer-row demo-timer" aria-label="Tiempo de la demo">
+              <span class="timer-num" id="demoNum">10</span>
+              <div class="timer-track"><div class="timer-fill" id="demoFill"></div></div>
+              <span class="timer-unit">s</span>
+            </div>
+
+            <div class="actions">
+              <button type="button" id="demoToggle" class="btn primary">Ver el después →</button>
+              <a id="demoLink" class="btn ghost" href="https://serviciar.info" target="_blank" rel="noopener">Probar ahora ↗</a>
+            </div>
+
+            <p class="mercurio-line"><strong>Mercurio</strong> transforma ideas y problemas cotidianos en herramientas digitales claras y funcionales.</p>
+          </section>
+
+          <section id="panel-wheel" class="panel" role="tabpanel" aria-labelledby="tab-wheel" hidden>
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">Juego 03</p>
+                <h2>Ruleta: reto / dato / sticker</h2>
+              </div>
+            </div>
+
+            <div class="wheel-layout">
+              <div class="wheel-wrap" id="wheelWrap">
+                <div class="pointer" aria-hidden="true"></div>
+                <div class="wheel" id="wheel" aria-hidden="true"></div>
+                <div class="wheel-labels" id="wheelLabels" aria-hidden="true"></div>
+              </div>
+              <div class="wheel-side">
+                <p class="panel-lead">Girá y seguí lo que cae. Sin reglas largas: cada casillero es una excusa amable para presentarnos y charlar.</p>
+                <div class="spin-result" id="wheelResult" aria-live="polite">
+                  <span class="card-label">Resultado</span>
+                  <p class="muted">Todavía no giraste la ruleta.</p>
+                </div>
+                <div class="actions">
+                  <button type="button" id="spinBtn" class="btn primary">Girar la ruleta</button>
+                  <button type="button" id="wheelAction" class="btn ghost" hidden></button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <div class="center-video" id="centerVideo" hidden></div>
+        </div>
+
+        <div class="rail-resizer" id="resizeRight" role="separator" aria-orientation="vertical" aria-label="Ajustar el ancho del panel derecho" aria-valuemin="10" aria-valuemax="45" aria-valuenow="25" tabindex="0" title="Arrastrá para cambiar el ancho · doble clic para restablecer"><span class="rail-grip" aria-hidden="true"></span></div>
+
+        <aside class="promo-rail promo-right" id="promoRight" aria-label="Promoción del costado derecho"></aside>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        <div><strong>serviciAR</strong> · una solución de Mercurio</div>
+        <div class="footer-links">
+          <a class="btn ghost" href="https://serviciar.info" target="_blank" rel="noopener">Ir a serviciar.info ↗</a>
+        </div>
+      </div>
+      <p class="foot-note">Categorías tomadas del catálogo público de serviciar.info. Esta demo funciona sin conexión.</p>
+    </footer>
+  </div>
+
+  <dialog id="qrDialog" aria-labelledby="qrTitle">
+    <div class="dialog-head">
+      <h2 id="qrTitle">Probá serviciAR</h2>
+      <button type="button" id="closeQr" class="icon-btn" aria-label="Cerrar">×</button>
+    </div>
+    <img id="qrImage" src="assets/qr-serviciar.svg" alt="Código QR para abrir serviciar.info" width="240" height="240">
+    <p>Escaneá con el celular o tocá el botón para abrir el sitio.</p>
+    <div class="actions center">
+      <a class="btn primary" href="https://serviciar.info" target="_blank" rel="noopener">Abrir serviciar.info ↗</a>
+      <button type="button" id="copyLink" class="btn ghost">Copiar link</button>
+    </div>
+  </dialog>
+
+  <dialog id="promoSettings" aria-labelledby="settingsTitle">
+    <div class="dialog-head">
+      <h2 id="settingsTitle">Personalizar la pantalla</h2>
+      <button type="button" id="closeSettings" class="icon-btn" aria-label="Cerrar">×</button>
+    </div>
+    <p class="settings-hint">El centro puede mostrar los juegos o un video; los costados, tarjetas, video o nada. En <strong>Emergentes</strong> podés sumar hasta 3 videos que se abren a pantalla completa con una combinación de teclas. Al publicar, el cambio se ve en todos los dispositivos.</p>
+
+    <div class="side-tabs" role="group" aria-label="Parte a editar">
+      <button type="button" class="side-tab" data-side-tab="left" aria-pressed="true">← Izquierda</button>
+      <button type="button" class="side-tab" data-side-tab="center" aria-pressed="false">Centro</button>
+      <button type="button" class="side-tab" data-side-tab="right" aria-pressed="false">Derecha →</button>
+      <button type="button" class="side-tab" data-side-tab="popups" aria-pressed="false">Emergentes</button>
+    </div>
+
+    <form id="sideForm" novalidate>
+      <div class="field-grid" id="fieldGrid">
+        <label class="field"><span>Qué mostrar</span>
+          <select id="fMode">
+            <option value="cards">Tarjetas que giran</option>
+            <option value="video">Video</option>
+            <option value="off">Ocultar este costado</option>
+          </select>
+        </label>
+        <label class="field" data-side-only><span>Nombre del sitio</span><input id="fBrand" maxlength="80" placeholder="serviciar.info"></label>
+        <label class="field" data-side-only><span>Título</span><input id="fTitle" maxlength="60" placeholder="serviciAR"></label>
+        <label class="field" data-side-only><span>Frase corta</span><input id="fTagline" maxlength="140" placeholder="Profesionales de la zona, contacto directo."></label>
+        <label class="field" data-side-only><span>Link del botón</span><input id="fLink" type="url" placeholder="https://serviciar.info"></label>
+        <label class="field" data-side-only><span>Texto del botón</span><input id="fLinkLabel" maxlength="60" placeholder="Visitar serviciar.info"></label>
+      </div>
+
+      <div id="videoFields" class="settings-block" hidden>
+        <label class="field"><span>URL del video</span>
+          <input id="fVideoUrl" type="url" placeholder="https://www.youtube.com/watch?v=... o https://.../video.mp4">
+        </label>
+        <p class="settings-note">Acepta YouTube, Vimeo o un archivo .mp4 / .webm. Se reproduce en silencio y en loop (los navegadores bloquean el autoplay con sonido).</p>
+      </div>
+
+      <div id="cardFields" class="settings-block">
+        <div class="settings-block-head">
+          <strong>Tarjetas</strong>
+          <span id="cardCount" class="settings-note"></span>
+        </div>
+        <div id="cardsEditor" class="cards-editor"></div>
+        <button type="button" id="addCard" class="btn ghost small">+ Agregar tarjeta</button>
+        <p class="settings-note">Cada tarjeta gira en 3D y tiene dos caras: podés subir una foto para el frente y otra para el dorso. Las fotos se recortan al formato vertical del costado para llenar toda la ventana, se comprimen solas (~65 KB cada una) y el total del costado no puede pasar ~830 KB. El texto y el link van sobre el dorso.</p>
+      </div>
+
+      <div id="popupFields" class="settings-block" hidden>
+        <div class="settings-block-head">
+          <strong>Videos emergentes</strong>
+          <span class="settings-note">Hasta 3</span>
+        </div>
+        <div id="popupEditor" class="popup-editor"></div>
+        <p class="settings-note">Hacé clic en una combinación y presioná las teclas (por ejemplo <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>1</kbd>). Tiene que incluir Ctrl, Alt o Shift. Al presionarla, el video se abre a pantalla completa y se cierra solo al terminar; también con <kbd>Esc</kbd>.</p>
+      </div>
+
+      <div class="settings-block settings-publish">
+        <label class="field"><span>Código de edición</span>
+          <input id="fCode" type="password" autocomplete="off" spellcheck="false" placeholder="EV7-XXXX-XXXX-XXXX">
+        </label>
+        <p id="cloudState" class="settings-note" data-state="connecting">Conectando con la nube…</p>
+      </div>
+
+      <div class="actions">
+        <button type="submit" id="saveSettings" class="btn primary">Guardar y publicar</button>
+        <button type="button" id="resetSide" class="btn ghost">Restablecer este costado</button>
+        <button type="button" id="closeSettings2" class="btn ghost">Cerrar</button>
+      </div>
+      <p id="saveState" class="settings-note" aria-live="polite"></p>
+    </form>
+  </dialog>
+
+  <div id="videoPopup" class="video-popup" role="dialog" aria-modal="true" aria-label="Video emergente" hidden>
+    <div class="video-popup-stage" id="videoPopupStage"></div>
+    <button type="button" id="videoPopupClose" class="video-popup-close" aria-label="Cerrar video">×</button>
+    <p class="video-popup-hint"><kbd>Esc</kbd> para cerrar</p>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

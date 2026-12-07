@@ -1,0 +1,12 @@
+# Firebase
+.firebase/
+firestore.rules
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Dependencias y artefactos
+node_modules/
+*.log
